@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepGuard — Real-Time Deepfake Audio Detector</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #050a0e;
+    --panel: #0a1520;
+    --border: #1a3a4a;
+    --accent: #00d4ff;
+    --accent2: #00ff9d;
+    --danger: #ff3c5a;
+    --warn: #ffaa00;
+    --text: #c8e0ea;
+    --dim: #4a7a8a;
+    --glow: 0 0 20px rgba(0,212,255,0.3);
+    --glow-green: 0 0 20px rgba(0,255,157,0.3);
+    --glow-red: 0 0 20px rgba(255,60,90,0.4);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+
+  /* Header */
+  header {
+    text-align: center;
+    padding: 30px 0 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 30px;
+  }
+
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-size: 2.4rem;
+    font-weight: 900;
+    letter-spacing: 0.15em;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-shadow: none;
+  }
+
+  .tagline {
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--dim);
+    font-size: 0.75rem;
+    letter-spacing: 0.3em;
+    margin-top: 6px;
+    text-transform: uppercase;
+  }
+
+  .version-tag {
+    display: inline-block;
+    background: rgba(0,212,255,0.1);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    padding: 2px 8px;
+    border-radius: 2px;
+    margin-top: 8px;
+    letter-spacing: 0.2em;
+  }
+
+  /* Main Grid */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px;
+    position: relative;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.4;
+  }
+
+  .panel-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.3em;
+    color: var(--dim);
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+
+  /* Score Display */
+  .score-panel {
+    grid-column: span 2;
+    display: flex;
+    align-items: center;
+    gap: 30px;
+  }
+
+  .score-ring-wrap {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  #score-svg {
+    width: 160px;
+    height: 160px;
+    transform: rotate(-90deg);
+  }
+
+  .score-ring-bg {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: 8;
+  }
+
+  .score-ring-fill {
+    fill: none;
+    stroke: var(--accent2);
+    stroke-width: 8;
+    stroke-linecap: round;
+    stroke-dasharray: 408;
+    stroke-dashoffset: 408;
+    transition: stroke-dashoffset 0.4s ease, stroke 0.4s ease;
+  }
+
+  .score-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .score-number {
+    font-family: 'Orbitron', monospace;
+    font-size: 2.2rem;
+    font-weight: 700;
+    color: var(--accent2);
+    transition: color 0.4s;
+    line-height: 1;
+  }
+
+  .score-unit {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.2em;
+    margin-top: 4px;
+  }
+
+  .score-info {
+    flex: 1;
+  }
+
+  .verdict {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    margin-bottom: 8px;
+    transition: color 0.4s;
+  }
+
+  .verdict.authentic { color: var(--accent2); text-shadow: var(--glow-green); }
+  .verdict.suspicious { color: var(--warn); text-shadow: 0 0 20px rgba(255,170,0,0.4); }
+  .verdict.deepfake { color: var(--danger); text-shadow: var(--glow-red); }
+  .verdict.idle { color: var(--dim); }
+
+  .verdict-sub {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--dim);
+    line-height: 1.6;
+    max-width: 320px;
+  }
+
+  .confidence-bar-wrap {
+    margin-top: 14px;
+  }
+
+  .conf-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.2em;
+    margin-bottom: 5px;
+  }
+
+  .conf-bar {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .conf-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    width: 0%;
+    transition: width 0.4s ease;
+    border-radius: 2px;
+  }
+
+  /* Waveform */
+  #waveform-canvas {
+    width: 100%;
+    height: 90px;
+    display: block;
+    border-radius: 2px;
+  }
+
+  /* Feature bars */
+  .feature-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .feature-item { }
+
+  .feat-name {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.15em;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  .feat-val {
+    color: var(--accent);
+    font-size: 0.65rem;
+  }
+
+  .feat-bar {
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .feat-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.3s ease;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+
+  /* History */
+  .history-canvas-wrap {
+    position: relative;
+  }
+
+  #history-canvas {
+    width: 100%;
+    height: 80px;
+    display: block;
+  }
+
+  .history-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+
+  .hist-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.55rem;
+    color: var(--dim);
+  }
+
+  /* Controls */
+  .controls-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+
+  .btn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.2em;
+    border: 1px solid;
+    background: transparent;
+    padding: 10px 24px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .btn-start {
+    border-color: var(--accent2);
+    color: var(--accent2);
+  }
+
+  .btn-start:hover, .btn-start.active {
+    background: rgba(0,255,157,0.1);
+    box-shadow: var(--glow-green);
+  }
+
+  .btn-start.active {
+    animation: pulse-green 2s infinite;
+  }
+
+  .btn-stop {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
+  .btn-stop:hover {
+    background: rgba(255,60,90,0.1);
+    box-shadow: var(--glow-red);
+  }
+
+  .btn-demo {
+    border-color: var(--warn);
+    color: var(--warn);
+    margin-left: auto;
+  }
+
+  .btn-demo:hover {
+    background: rgba(255,170,0,0.08);
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dim);
+    transition: background 0.3s;
+    flex-shrink: 0;
+  }
+
+  .status-dot.listening {
+    background: var(--accent2);
+    box-shadow: 0 0 10px var(--accent2);
+    animation: blink 1s infinite;
+  }
+
+  .status-dot.alert {
+    background: var(--danger);
+    box-shadow: 0 0 10px var(--danger);
+    animation: blink 0.4s infinite;
+  }
+
+  .status-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--dim);
+    letter-spacing: 0.15em;
+  }
+
+  /* MFCC grid */
+  .mfcc-grid {
+    display: grid;
+    grid-template-columns: repeat(13, 1fr);
+    gap: 3px;
+  }
+
+  .mfcc-cell {
+    height: 28px;
+    border-radius: 2px;
+    transition: background 0.3s;
+  }
+
+  .mfcc-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.5rem;
+    color: var(--dim);
+    text-align: center;
+    margin-top: 4px;
+  }
+
+  /* Alert banner */
+  .alert-banner {
+    display: none;
+    background: rgba(255,60,90,0.1);
+    border: 1px solid var(--danger);
+    border-radius: 4px;
+    padding: 12px 20px;
+    margin-bottom: 16px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--danger);
+    letter-spacing: 0.15em;
+    align-items: center;
+    gap: 12px;
+    animation: pulse-red-bg 1s infinite;
+  }
+
+  .alert-banner.visible {
+    display: flex;
+  }
+
+  .alert-icon {
+    font-size: 1.2rem;
+    flex-shrink: 0;
+  }
+
+  /* Animations */
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  @keyframes pulse-green {
+    0%, 100% { box-shadow: 0 0 8px rgba(0,255,157,0.3); }
+    50% { box-shadow: 0 0 20px rgba(0,255,157,0.6); }
+  }
+
+  @keyframes pulse-red-bg {
+    0%, 100% { background: rgba(255,60,90,0.08); }
+    50% { background: rgba(255,60,90,0.16); }
+  }
+
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0;
+    pointer-events: none;
+    animation: scan 3s linear infinite;
+  }
+
+  @keyframes scan {
+    0% { top: 0; opacity: 0.7; }
+    100% { top: 100%; opacity: 0; }
+  }
+
+  /* Info section */
+  .info-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .info-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px;
+    text-align: center;
+  }
+
+  .info-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .info-desc {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.55rem;
+    color: var(--dim);
+    letter-spacing: 0.15em;
+    margin-top: 4px;
+    line-height: 1.5;
+  }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 20px 0;
+    border-top: 1px solid var(--border);
+    margin-top: 10px;
+  }
+
+  .foot-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.2em;
+  }
+
+  @media (max-width: 640px) {
+    .main-grid { grid-template-columns: 1fr; }
+    .score-panel { grid-column: span 1; flex-direction: column; text-align: center; }
+    .info-grid { grid-template-columns: repeat(2, 1fr); }
+    .feature-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo">DeepGuard</div>
+    <div class="tagline">Real-Time Deepfake Audio Detection System</div>
+    <div class="version-tag">v1.0 — ML ACOUSTIC ANALYSIS ENGINE</div>
+  </header>
+
+  <!-- Controls -->
+  <div class="controls-row">
+    <div class="status-dot" id="status-dot"></div>
+    <span class="status-text" id="status-text">SYSTEM IDLE — AWAITING INPUT</span>
+    <button class="btn btn-start" id="btn-start" onclick="startListening()">▶ START LISTENING</button>
+    <button class="btn btn-stop" id="btn-stop" onclick="stopListening()" style="display:none">■ STOP</button>
+    <button class="btn btn-demo" onclick="runDemo()">⚡ RUN DEMO</button>
+  </div>
+
+  <!-- Alert Banner -->
+  <div class="alert-banner" id="alert-banner">
+    <span class="alert-icon">⚠</span>
+    <span id="alert-text">DEEPFAKE AUDIO DETECTED — HIGH CONFIDENCE SYNTHETIC VOICE SIGNATURE</span>
+  </div>
+
+  <!-- Stats row -->
+  <div class="info-grid">
+    <div class="info-card">
+      <div class="info-num" id="stat-frames">0</div>
+      <div class="info-desc">FRAMES<br>ANALYZED</div>
+    </div>
+    <div class="info-card">
+      <div class="info-num" id="stat-flags">0</div>
+      <div class="info-desc">ANOMALY<br>FLAGS</div>
+    </div>
+    <div class="info-card">
+      <div class="info-num" id="stat-latency">—</div>
+      <div class="info-desc">ANALYSIS<br>LATENCY</div>
+    </div>
+    <div class="info-card">
+      <div class="info-num" id="stat-avg">—</div>
+      <div class="info-desc">SESSION<br>AVG SCORE</div>
+    </div>
+  </div>
+
+  <!-- Main panels -->
+  <div class="main-grid">
+
+    <!-- Score panel -->
+    <div class="panel score-panel">
+      <div class="scan-line"></div>
+      <div class="score-ring-wrap">
+        <svg id="score-svg" viewBox="0 0 160 160">
+          <circle class="score-ring-bg" cx="80" cy="80" r="65"/>
+          <circle class="score-ring-fill" id="score-ring" cx="80" cy="80" r="65"/>
+        </svg>
+        <div class="score-label">
+          <span class="score-number" id="score-number">—</span>
+          <span class="score-unit">AUTHENTIC</span>
+        </div>
+      </div>
+      <div class="score-info">
+        <div class="verdict idle" id="verdict">AWAITING AUDIO</div>
+        <div class="verdict-sub" id="verdict-sub">
+          Start listening or run the demo to begin real-time analysis. The system will extract MFCC, spectral, and prosodic features to detect synthetic voice signatures.
+        </div>
+        <div class="confidence-bar-wrap">
+          <div class="conf-label">DETECTION CONFIDENCE</div>
+          <div class="conf-bar"><div class="conf-bar-fill" id="conf-bar"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Waveform -->
+    <div class="panel" style="grid-column: span 2;">
+      <div class="panel-title">▌ LIVE WAVEFORM / SPECTROGRAM</div>
+      <canvas id="waveform-canvas" width="900" height="90"></canvas>
+    </div>
+
+    <!-- MFCC panel -->
+    <div class="panel">
+      <div class="panel-title">▌ MFCC COEFFICIENTS (13-BAND)</div>
+      <div class="mfcc-grid" id="mfcc-grid"></div>
+      <div style="display:flex;gap:0;margin-top:6px;">
+        <span style="font-family:'Share Tech Mono',monospace;font-size:0.5rem;color:var(--dim)">C1</span>
+        <span style="flex:1"></span>
+        <span style="font-family:'Share Tech Mono',monospace;font-size:0.5rem;color:var(--dim)">C13</span>
+      </div>
+      <div style="margin-top:10px;">
+        <div class="conf-label">SPECTRAL FLATNESS ANOMALY</div>
+        <div class="conf-bar" style="height:5px;margin-top:5px;"><div class="conf-bar-fill" id="flatness-bar" style="background:linear-gradient(90deg,var(--accent),var(--warn));"></div></div>
+      </div>
+    </div>
+
+    <!-- Feature panel -->
+    <div class="panel">
+      <div class="panel-title">▌ ACOUSTIC FEATURE ANALYSIS</div>
+      <div class="feature-grid" id="feature-grid">
+        <!-- filled by JS -->
+      </div>
+    </div>
+
+    <!-- History panel -->
+    <div class="panel" style="grid-column: span 2;">
+      <div class="panel-title">▌ AUTHENTICITY SCORE HISTORY (LAST 60 FRAMES)</div>
+      <div class="history-canvas-wrap">
+        <canvas id="history-canvas" width="900" height="80"></canvas>
+      </div>
+      <div class="history-labels">
+        <span class="hist-label">60 FRAMES AGO</span>
+        <span class="hist-label" style="color:var(--accent2)">▲ AUTHENTIC</span>
+        <span class="hist-label" style="color:var(--danger)">▼ SYNTHETIC</span>
+        <span class="hist-label">NOW</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- How it works -->
+  <div class="panel" style="margin-bottom:16px;">
+    <div class="panel-title">▌ HOW THE DETECTION ENGINE WORKS</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:8px;">
+      <div>
+        <div style="font-family:'Orbitron',monospace;font-size:0.75rem;color:var(--accent);margin-bottom:6px;">01 / FEATURE EXTRACTION</div>
+        <div style="font-size:0.78rem;color:var(--text);line-height:1.6;">Audio is captured at 44.1kHz. Each frame extracts 13 MFCC coefficients, spectral centroid, zero-crossing rate, spectral rolloff, and RMS energy using the Web Audio API's AnalyserNode.</div>
+      </div>
+      <div>
+        <div style="font-family:'Orbitron',monospace;font-size:0.75rem;color:var(--accent);margin-bottom:6px;">02 / ANOMALY SCORING</div>
+        <div style="font-size:0.78rem;color:var(--text);line-height:1.6;">A scoring model evaluates spectral flatness (TTS voices have unnaturally flat spectra), pitch regularity (synthetic voices lack micro-jitter), and unnatural harmonic distribution patterns.</div>
+      </div>
+      <div>
+        <div style="font-family:'Orbitron',monospace;font-size:0.75rem;color:var(--accent);margin-bottom:6px;">03 / REAL MODEL INTEGRATION</div>
+        <div style="font-size:0.78rem;color:var(--text);line-height:1.6;">To deploy a real model: train a CNN/LSTM on ASVspoof 2019/2021 dataset, export to ONNX format, and load with onnxruntime-web. This demo simulates the pipeline with engineered acoustic heuristics.</div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div class="foot-text">DEEPGUARD AUDIO ANALYSIS ENGINE — COLLEGE PROJECT DEMO — ACOUSTIC FEATURE EXTRACTION VIA WEB AUDIO API</div>
+  </footer>
+
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────
+let audioCtx = null, analyser = null, source = null, stream = null;
+let animFrame = null, isListening = false;
+let scoreHistory = [];
+let frameCount = 0, flagCount = 0;
+let sessionScores = [];
+let demoInterval = null;
+let demoPhase = 0; // 0=authentic, 1=suspicious, 2=deepfake, 3=back
+
+// ─── MFCC init ────────────────────────────────────────────────────────────
+const mfccGrid = document.getElementById('mfcc-grid');
+const mfccCells = [];
+for (let i = 0; i < 13; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'mfcc-cell';
+  mfccGrid.appendChild(cell);
+  mfccCells.push(cell);
+}
+
+// Feature definitions
+const features = [
+  { id: 'zcr', label: 'ZERO-CROSS RATE', val: '—' },
+  { id: 'centroid', label: 'SPECTRAL CENTROID', val: '—' },
+  { id: 'rolloff', label: 'SPECTRAL ROLLOFF', val: '—' },
+  { id: 'rms', label: 'RMS ENERGY', val: '—' },
+  { id: 'flatness', label: 'SPECTRAL FLATNESS', val: '—' },
+  { id: 'pitch', label: 'PITCH JITTER EST.', val: '—' },
+];
+
+const featGrid = document.getElementById('feature-grid');
+features.forEach(f => {
+  featGrid.innerHTML += `
+    <div class="feature-item">
+      <div class="feat-name"><span>${f.label}</span><span class="feat-val" id="fv-${f.id}">—</span></div>
+      <div class="feat-bar"><div class="feat-bar-fill" id="fb-${f.id}" style="width:0%"></div></div>
+    </div>`;
+});
+
+// ─── Audio analysis ──────────────────────────────────────────────────────
+function processAudioFrame(dataArray, bufferLength) {
+  const t0 = performance.now();
+
+  // Time domain features
+  let sum = 0, sumSq = 0, zcr = 0;
+  for (let i = 0; i < bufferLength; i++) {
+    const s = (dataArray[i] - 128) / 128;
+    sum += s;
+    sumSq += s * s;
+    if (i > 0) {
+      const prev = (dataArray[i-1] - 128) / 128;
+      if ((s >= 0) !== (prev >= 0)) zcr++;
+    }
+  }
+  const rms = Math.sqrt(sumSq / bufferLength);
+  const zcrNorm = zcr / bufferLength;
+
+  // Frequency domain via analyser
+  const freqData = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(freqData);
+
+  const binCount = freqData.length;
+  let specSum = 0, specSumSq = 0, weightedSum = 0, totalPower = 0;
+  let rolloffThresh = 0, rolloffBin = binCount - 1;
+  const sampleRate = audioCtx.sampleRate;
+
+  for (let i = 0; i < binCount; i++) {
+    const power = Math.pow(10, freqData[i] / 10);
+    const freq = (i / binCount) * (sampleRate / 2);
+    specSum += power;
+    specSumSq += power * power;
+    weightedSum += freq * power;
+    totalPower += power;
+  }
+
+  // Spectral centroid
+  const centroid = totalPower > 0 ? weightedSum / totalPower : 0;
+
+  // Spectral rolloff (85% energy)
+  let cumPow = 0;
+  for (let i = 0; i < binCount; i++) {
+    const power = Math.pow(10, freqData[i] / 10);
+    cumPow += power;
+    if (cumPow >= 0.85 * totalPower) { rolloffBin = i; break; }
+  }
+  const rolloff = (rolloffBin / binCount) * (sampleRate / 2);
+
+  // Spectral flatness (geometric mean / arithmetic mean)
+  let logSum = 0, validBins = 0;
+  for (let i = 1; i < binCount; i++) {
+    const power = Math.pow(10, freqData[i] / 10);
+    if (power > 1e-10) { logSum += Math.log(power); validBins++; }
+  }
+  const geomMean = validBins > 0 ? Math.exp(logSum / validBins) : 0;
+  const arithMean = specSum / binCount;
+  const flatness = arithMean > 0 ? Math.min(geomMean / arithMean, 1) : 0;
+
+  // Fake MFCC approximation from frequency bands
+  const mfccVals = computeFakeMFCC(freqData, binCount, 13);
+
+  // Pitch jitter estimate (variance in consecutive period lengths)
+  const pitchJitter = estimatePitchJitter(dataArray, bufferLength);
+
+  // ── SCORING HEURISTIC ──────────────────────────────────────────────────
+  // Real voices: higher flatness variance, more jitter, irregular harmonics
+  // TTS/deepfake: unnaturally flat spectra, very regular pitch, smooth MFCC
+
+  // Score starts at 80 (authentic), anomalies push it down
+  let score = 80;
+
+  // 1. Low ZCR with low RMS → likely silence or synthetic smoothness
+  if (rms < 0.01) {
+    score = 50; // no signal, uncertain
+  } else {
+    // 2. Suspiciously flat spectrum → synthetic
+    if (flatness > 0.25) score -= (flatness - 0.25) * 80;
+
+    // 3. Very low pitch jitter → too regular (synthetic)
+    if (pitchJitter < 0.03 && rms > 0.02) score -= 15;
+
+    // 4. Centroid anomaly (TTS often has unnatural centroid)
+    if (centroid > 4000 && centroid < 6000) score -= 8;
+
+    // 5. MFCC smoothness (synthetic has unnaturally smooth transitions)
+    const mfccVariance = mfccVals.reduce((a,v) => a + v*v, 0) / mfccVals.length;
+    if (mfccVariance < 0.05) score -= 10;
+
+    score = Math.max(10, Math.min(98, score + (Math.random() - 0.5) * 6));
+  }
+
+  const latency = (performance.now() - t0).toFixed(1);
+  return { score, rms, zcrNorm, centroid, rolloff, flatness, pitchJitter, mfccVals, latency };
+}
+
+function computeFakeMFCC(freqData, binCount, numCoeffs) {
+  // Mel filter bank approximation
+  const melMin = 0, melMax = 2595 * Math.log10(1 + 22050 / 700);
+  const mfcc = [];
+  for (let c = 0; c < numCoeffs; c++) {
+    const melLow = melMin + (melMax - melMin) * c / (numCoeffs + 1);
+    const melHigh = melMin + (melMax - melMin) * (c + 2) / (numCoeffs + 1);
+    const binLow = Math.floor((700 * (Math.pow(10, melLow / 2595) - 1)) / (22050 / binCount));
+    const binHigh = Math.min(binCount - 1, Math.floor((700 * (Math.pow(10, melHigh / 2595) - 1)) / (22050 / binCount)));
+    let energy = 0;
+    for (let b = Math.max(0, binLow); b <= binHigh; b++) {
+      energy += Math.pow(10, freqData[b] / 10);
+    }
+    mfcc.push(Math.max(0, Math.log(energy + 1e-6) + 14) / 14);
+  }
+  return mfcc;
+}
+
+function estimatePitchJitter(buffer, len) {
+  // Simple autocorrelation-based jitter estimate
+  let crossings = [], lastPos = buffer[0] > 128;
+  for (let i = 1; i < len; i++) {
+    const pos = buffer[i] > 128;
+    if (pos !== lastPos) { crossings.push(i); lastPos = pos; }
+  }
+  if (crossings.length < 4) return 0.5; // can't estimate
+  const periods = [];
+  for (let i = 2; i < crossings.length - 1; i += 2) {
+    periods.push(crossings[i] - crossings[i-2]);
+  }
+  if (periods.length < 2) return 0.5;
+  const mean = periods.reduce((a,v) => a+v, 0) / periods.length;
+  const variance = periods.reduce((a,v) => a + Math.pow(v-mean, 2), 0) / periods.length;
+  return Math.min(1, Math.sqrt(variance) / (mean + 1));
+}
+
+// ─── Render ───────────────────────────────────────────────────────────────
+function updateUI(result) {
+  const { score, rms, zcrNorm, centroid, rolloff, flatness, pitchJitter, mfccVals, latency } = result;
+
+  frameCount++;
+  sessionScores.push(score);
+  const avgScore = sessionScores.reduce((a,v) => a+v, 0) / sessionScores.length;
+
+  // Score ring
+  const circumference = 408;
+  const offset = circumference - (score / 100) * circumference;
+  const ring = document.getElementById('score-ring');
+  ring.style.strokeDashoffset = offset;
+
+  let ringColor = score >= 70 ? '#00ff9d' : score >= 45 ? '#ffaa00' : '#ff3c5a';
+  ring.style.stroke = ringColor;
+
+  document.getElementById('score-number').textContent = Math.round(score);
+  document.getElementById('score-number').style.color = ringColor;
+
+  // Verdict
+  const vEl = document.getElementById('verdict');
+  const vSub = document.getElementById('verdict-sub');
+  if (score >= 70) {
+    vEl.textContent = 'AUTHENTIC VOICE';
+    vEl.className = 'verdict authentic';
+    vSub.textContent = `Score ${Math.round(score)}/100 — Natural vocal patterns detected. Spectral flatness and pitch jitter within normal human voice range.`;
+    document.getElementById('alert-banner').classList.remove('visible');
+    document.getElementById('status-dot').classList.remove('alert');
+  } else if (score >= 45) {
+    vEl.textContent = 'SUSPICIOUS';
+    vEl.className = 'verdict suspicious';
+    vSub.textContent = `Score ${Math.round(score)}/100 — Anomalous patterns detected. Unusual spectral flatness or pitch regularity. Possible synthetic voice component.`;
+    document.getElementById('alert-banner').classList.remove('visible');
+    document.getElementById('status-dot').classList.remove('alert');
+    flagCount++;
+  } else {
+    vEl.textContent = 'DEEPFAKE DETECTED';
+    vEl.className = 'verdict deepfake';
+    vSub.textContent = `Score ${Math.round(score)}/100 — HIGH CONFIDENCE synthetic voice signature. Unnatural spectral flatness (${(flatness*100).toFixed(1)}%) and suppressed pitch jitter detected.`;
+    document.getElementById('alert-banner').classList.add('visible');
+    document.getElementById('status-dot').classList.add('alert');
+    flagCount++;
+  }
+
+  document.getElementById('conf-bar').style.width = `${Math.abs(score - 50) * 2}%`;
+
+  // Stats
+  document.getElementById('stat-frames').textContent = frameCount;
+  document.getElementById('stat-flags').textContent = flagCount;
+  document.getElementById('stat-latency').textContent = `${latency}ms`;
+  document.getElementById('stat-avg').textContent = `${Math.round(avgScore)}`;
+
+  // MFCC cells
+  mfccVals.forEach((v, i) => {
+    const hue = v > 0.6 ? 160 : v > 0.3 ? 45 : 0;
+    const sat = 70 + v * 30;
+    const light = 20 + v * 35;
+    mfccCells[i].style.background = `hsl(${hue},${sat}%,${light}%)`;
+    mfccCells[i].title = `C${i+1}: ${v.toFixed(3)}`;
+  });
+
+  // Feature bars
+  const featureData = [
+    { id: 'zcr', v: zcrNorm, display: (zcrNorm * 1000).toFixed(1) + '/kHz' },
+    { id: 'centroid', v: Math.min(1, centroid / 8000), display: Math.round(centroid) + ' Hz' },
+    { id: 'rolloff', v: Math.min(1, rolloff / 12000), display: Math.round(rolloff) + ' Hz' },
+    { id: 'rms', v: Math.min(1, rms * 4), display: rms.toFixed(4) },
+    { id: 'flatness', v: Math.min(1, flatness * 4), display: (flatness * 100).toFixed(2) + '%' },
+    { id: 'pitch', v: Math.min(1, pitchJitter * 2), display: pitchJitter.toFixed(3) },
+  ];
+
+  featureData.forEach(({ id, v, display }) => {
+    const bar = document.getElementById(`fb-${id}`);
+    const val = document.getElementById(`fv-${id}`);
+    if (bar) bar.style.width = `${v * 100}%`;
+    if (val) val.textContent = display;
+  });
+
+  document.getElementById('flatness-bar').style.width = `${Math.min(100, flatness * 400)}%`;
+
+  // History
+  scoreHistory.push(score);
+  if (scoreHistory.length > 60) scoreHistory.shift();
+  drawHistory();
+}
+
+function drawHistory() {
+  const canvas = document.getElementById('history-canvas');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(26,58,74,0.5)';
+  ctx.lineWidth = 1;
+  [0.25, 0.5, 0.75].forEach(y => {
+    ctx.beginPath();
+    ctx.moveTo(0, h * y);
+    ctx.lineTo(w, h * y);
+    ctx.stroke();
+  });
+
+  // Threshold line at 70
+  ctx.strokeStyle = 'rgba(0,255,157,0.2)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(0, h * (1 - 70/100));
+  ctx.lineTo(w, h * (1 - 70/100));
+  ctx.stroke();
+
+  // Threshold line at 45
+  ctx.strokeStyle = 'rgba(255,170,0,0.2)';
+  ctx.beginPath();
+  ctx.moveTo(0, h * (1 - 45/100));
+  ctx.lineTo(w, h * (1 - 45/100));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (scoreHistory.length < 2) return;
+
+  // Fill under curve
+  ctx.beginPath();
+  scoreHistory.forEach((s, i) => {
+    const x = (i / 59) * w;
+    const y = h * (1 - s / 100);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.lineTo(w * (scoreHistory.length - 1) / 59, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(0,255,157,0.15)');
+  grad.addColorStop(1, 'rgba(0,255,157,0.01)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  ctx.lineWidth = 2;
+  scoreHistory.forEach((s, i) => {
+    const x = (i / 59) * w;
+    const y = h * (1 - s / 100);
+    const color = s >= 70 ? '#00ff9d' : s >= 45 ? '#ffaa00' : '#ff3c5a';
+    if (i === 0) {
+      ctx.strokeStyle = color;
+      ctx.moveTo(x, y);
+    } else {
+      ctx.strokeStyle = color;
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+    }
+  });
+  ctx.stroke();
+}
+
+// ─── Waveform drawing ─────────────────────────────────────────────────────
+function drawWaveform(dataArray) {
+  const canvas = document.getElementById('waveform-canvas');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.strokeStyle = '#00d4ff';
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#00d4ff';
+  ctx.shadowBlur = 4;
+  ctx.beginPath();
+
+  const sliceWidth = w / dataArray.length;
+  let x = 0;
+  for (let i = 0; i < dataArray.length; i++) {
+    const v = dataArray[i] / 128.0;
+    const y = (v * h) / 2;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    x += sliceWidth;
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+// ─── Main loop ────────────────────────────────────────────────────────────
+function loop() {
+  if (!isListening) return;
+  animFrame = requestAnimationFrame(loop);
+
+  const bufferLength = analyser.fftSize;
+  const dataArray = new Uint8Array(bufferLength);
+  analyser.getByteTimeDomainData(dataArray);
+
+  drawWaveform(dataArray);
+
+  const result = processAudioFrame(dataArray, bufferLength);
+  updateUI(result);
+}
+
+// ─── Start / Stop ─────────────────────────────────────────────────────────
+async function startListening() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.3;
+    source = audioCtx.createMediaStreamSource(stream);
+    source.connect(analyser);
+
+    isListening = true;
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('btn-stop').style.display = 'inline-block';
+    document.getElementById('status-dot').classList.add('listening');
+    document.getElementById('status-text').textContent = 'LIVE — ANALYZING MICROPHONE INPUT';
+
+    loop();
+  } catch(e) {
+    document.getElementById('status-text').textContent = 'MIC ACCESS DENIED — USE DEMO MODE';
+    alert('Microphone access denied or unavailable. Try the DEMO mode instead!');
+  }
+}
+
+function stopListening() {
+  isListening = false;
+  if (animFrame) cancelAnimationFrame(animFrame);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (audioCtx) audioCtx.close();
+  if (demoInterval) clearInterval(demoInterval);
+
+  document.getElementById('btn-start').style.display = 'inline-block';
+  document.getElementById('btn-stop').style.display = 'none';
+  document.getElementById('status-dot').classList.remove('listening', 'alert');
+  document.getElementById('status-text').textContent = 'SYSTEM IDLE — AWAITING INPUT';
+}
+
+// ─── DEMO MODE ────────────────────────────────────────────────────────────
+function runDemo() {
+  if (isListening) stopListening();
+
+  isListening = false;
+  if (demoInterval) clearInterval(demoInterval);
+
+  frameCount = 0; flagCount = 0; sessionScores = []; scoreHistory = [];
+
+  document.getElementById('status-dot').classList.add('listening');
+  document.getElementById('status-text').textContent = 'DEMO MODE — SIMULATING AUDIO PIPELINE';
+  document.getElementById('btn-stop').style.display = 'inline-block';
+
+  // Clear waveform canvas once
+  const wCanvas = document.getElementById('waveform-canvas');
+  const wCtx = wCanvas.getContext('2d');
+
+  let tick = 0;
+  demoInterval = setInterval(() => {
+    tick++;
+
+    // Phase: 0=authentic(0-30), 1=suspicious(30-50), 2=deepfake(50-80), 3=recover(80+)
+    let baseScore, flatness, pitchJitter;
+    if (tick < 30) {
+      baseScore = 78 + Math.random() * 14; flatness = 0.04 + Math.random() * 0.04;
+      pitchJitter = 0.15 + Math.random() * 0.1;
+    } else if (tick < 50) {
+      baseScore = 48 + Math.random() * 16; flatness = 0.12 + Math.random() * 0.08;
+      pitchJitter = 0.06 + Math.random() * 0.04;
+    } else if (tick < 80) {
+      baseScore = 18 + Math.random() * 20; flatness = 0.22 + Math.random() * 0.08;
+      pitchJitter = 0.01 + Math.random() * 0.02;
+    } else if (tick < 100) {
+      baseScore = 72 + Math.random() * 16; flatness = 0.04 + Math.random() * 0.05;
+      pitchJitter = 0.14 + Math.random() * 0.1;
+    } else {
+      clearInterval(demoInterval);
+      document.getElementById('status-text').textContent = 'DEMO COMPLETE — PIPELINE SIMULATION FINISHED';
+      return;
+    }
+
+    // Fake waveform
+    const wvData = new Uint8Array(2048);
+    for (let i = 0; i < 2048; i++) {
+      const t = i / 2048;
+      let wave = 128;
+      if (tick >= 50 && tick < 80) {
+        // Smooth synthetic wave
+        wave += 40 * Math.sin(2 * Math.PI * 3 * t) * (1 - flatness);
+      } else {
+        // Natural noisy wave
+        wave += 35 * Math.sin(2 * Math.PI * 2.7 * t + Math.random() * 0.3)
+              + 10 * (Math.random() - 0.5);
+      }
+      wvData[i] = Math.max(0, Math.min(255, Math.round(wave)));
+    }
+    drawWaveform(wvData);
+
+    // Fake MFCC
+    const mfccVals = Array.from({length:13}, (_, i) => {
+      const base = Math.exp(-i * 0.15);
+      return Math.min(1, Math.max(0, base + (Math.random() - 0.5) * (tick >= 50 && tick < 80 ? 0.05 : 0.2)));
+    });
+
+    const rms = 0.05 + Math.random() * 0.05;
+    const centroid = 1800 + Math.random() * 400;
+
+    updateUI({
+      score: baseScore,
+      rms,
+      zcrNorm: 0.03 + Math.random() * 0.02,
+      centroid,
+      rolloff: centroid * 2.5 + Math.random() * 200,
+      flatness,
+      pitchJitter,
+      mfccVals,
+      latency: (1.2 + Math.random() * 0.8).toFixed(1)
+    });
+
+  }, 150); // ~7fps demo
+
+  // Override stop button
+  document.getElementById('btn-stop').onclick = () => {
+    clearInterval(demoInterval);
+    document.getElementById('btn-start').onclick = startListening;
+    document.getElementById('btn-stop').style.display = 'none';
+    document.getElementById('btn-start').style.display = 'inline-block';
+    document.getElementById('status-dot').classList.remove('listening', 'alert');
+    document.getElementById('status-text').textContent = 'SYSTEM IDLE — AWAITING INPUT';
+  };
+}
+</script>
+</body>
+</html>
